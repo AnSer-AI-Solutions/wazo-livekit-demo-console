@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LiveKit demo control fixture</title>
+  <link href="../../styles.css" rel="stylesheet" />
+</head>
+<body>
+  <main>
+    <section class="scene" aria-label="Mock active Wazo call">
+      <div class="call-page">
+        <h3 class="contact">Customer · +1 414 555 0182</h3>
+        <div class="timer">03:17</div>
+        <p id="fixture-status" class="livekit-demo-fixture-status">Customer call connected</p>
+        <div class="call-commands">
+          <div class="livekit-demo">
+            <button id="fixture-livekit-demo" type="button" class="btn livekit-demo-button actions-btns">
+              <span aria-hidden="true">AI</span>
+            </button>
+            <h5 id="fixture-label" class="subtitle">LiveKit demo</h5>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="../../src/livekit-demo-controller.js"></script>
+  <script>
+    const customer = {
+      conference: false,
+      getId: () => 'customer-session',
+      setIsConference: value => {
+        customer.conference = value;
+      },
+      sipCallId: 'customer-session',
+    };
+    const demo = {
+      getId: () => 'demo-session',
+      sipCallId: 'demo-session',
+    };
+    const customerCall = {
+      id: 'customer-host-call',
+      sipCallId: 'customer-session',
+      talkingToIds: ['customer-peer-call'],
+    };
+    const demoCall = {
+      id: 'demo-host-call',
+      sipCallId: 'demo-session',
+      talkingToIds: ['demo-peer-call'],
+    };
+    const phone = {
+      call: async () => demo,
+      hangup: async () => true,
+      hold: async () => {},
+      mute: () => {},
+      resume: async () => {},
+      unmute: () => {},
+    };
+    const calld = {
+      createAdHocConference: async () => ({ conference_id: 'fixture-conference' }),
+      listCalls: async () => [customerCall, demoCall],
+      mute: async () => {},
+      removeAdHocConferenceParticipant: async () => {},
+      unmute: async () => {},
+    };
+    const button = document.getElementById('fixture-livekit-demo');
+    const label = document.getElementById('fixture-label');
+    const status = document.getElementById('fixture-status');
+    const controller = new window.AnserLiveKitDemo.LiveKitDemoController({
+      calld,
+      destination: '9450',
+      phone,
+      onStateChange: snapshot => {
+        const active = snapshot.state === 'active';
+        const idle = snapshot.state === 'idle';
+        button.disabled = !active && !idle;
+        button.classList.toggle('livekit-demo-active', active);
+        label.textContent = active ? 'End demo' : (idle ? 'LiveKit demo' : 'Connecting...');
+        status.textContent = active
+          ? 'LiveKit demo is live · operator microphone muted'
+          : (idle ? 'Customer call connected · operator microphone live' : 'Patching LiveKit into this call...');
+      },
+    });
+
+    button.addEventListener('click', async () => {
+      if (controller.snapshot().state === 'idle') {
+        await controller.start(customer);
+        await controller.handleAccepted(demo);
+      } else {
+        await controller.stop();
+      }
+    });
+  </script>
+</body>
+</html>

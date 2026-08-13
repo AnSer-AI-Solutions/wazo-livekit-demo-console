@@ -6,7 +6,9 @@
     "jest": "^27.0.4"
   },
   "scripts": {
+    "lint:livekit-demo": "eslint src/livekit-demo-controller.js src/__tests__/livekit-demo-controller.test.js",
     "start": "python3 -m http.server",
-    "test": "jest --coverage"
+    "test": "jest --coverage",
+    "test:livekit-demo": "jest src/__tests__/livekit-demo-controller.test.js --runInBand"
   }
 }
