@@ -24,3 +24,10 @@ jobs:
       - run: node --check src/dialer.js
       - run: node --check src/livekit-demo-controller.js
       - run: sh -n wazo/rules
+      - name: Verify packaged nginx route
+        run: |
+          package_root="$(mktemp -d)"
+          pkgdir="$package_root" sh wazo/rules package
+          test -L "$package_root/etc/nginx/locations/https-enabled/wazo-livekit-demo-console"
+          test "$(readlink "$package_root/etc/nginx/locations/https-enabled/wazo-livekit-demo-console")" = "../https-available/wazo-livekit-demo-console"
+          test -e "$package_root/etc/nginx/locations/https-enabled/wazo-livekit-demo-console"

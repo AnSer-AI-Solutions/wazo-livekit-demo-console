@@ -1,6 +1,6 @@
 name: wazo-livekit-demo-console
 namespace: anser
-version: 0.1.0
+version: 0.1.1
 author: AnSer AI Solutions
 display_name: Wazo LiveKit demo console
 tags:

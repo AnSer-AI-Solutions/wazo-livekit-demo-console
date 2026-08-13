@@ -18,6 +18,11 @@ case "$1" in
             src/utils.js \
             "${web_root}/src/"
         cp -R etc "${pkgdir}/"
+        enabled_dir="${pkgdir}/etc/nginx/locations/https-enabled"
+        rm -f "${enabled_dir}/wazo-webrtc-demo"
+        ln -s \
+            ../https-available/wazo-livekit-demo-console \
+            "${enabled_dir}/wazo-livekit-demo-console"
         ;;
 
     install)
