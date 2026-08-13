@@ -1,0 +1,3 @@
+location ^~ /wazo-livekit-demo-console {
+    alias /var/www/html/wazo-livekit-demo-console;
+}

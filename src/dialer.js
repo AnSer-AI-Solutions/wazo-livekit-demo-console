@@ -4,6 +4,40 @@ const inConference = false;
 let currentAtxfer;
 let countDown;
 let timerId;
+let liveKitDemoController;
+
+const liveKitDemoStateMessages = {
+  active: 'LiveKit demo is live. You can listen while your microphone is muted.',
+  dialing: 'Connecting the LiveKit demo...',
+  idle: 'LiveKit demo ended. You are back on the customer call.',
+  joining: 'Patching LiveKit into the customer call...',
+  preparing: 'Holding the customer call while LiveKit connects...',
+  remove_failed: 'LiveKit cleanup needs attention. Retry End demo to restore the operator and remove the demo leg.',
+  stopping: 'Restoring your microphone before removing LiveKit...',
+};
+
+const reportLiveKitDemoError = error => {
+  const message = error && error.message ? error.message : String(error);
+  setMainStatus(`LiveKit demo: ${message}`);
+};
+
+const initializeLiveKitDemo = () => {
+  const config = window.ANSER_WAZO_CONFIG || {};
+  const { LiveKitDemoController } = window.AnserLiveKitDemo;
+
+  liveKitDemoController = new LiveKitDemoController({
+    calld: Wazo.getApiClient().calld,
+    destination: config.liveKitDemoDestination,
+    phone: Wazo.Phone,
+    onStateChange: snapshot => {
+      const message = snapshot.error || liveKitDemoStateMessages[snapshot.state];
+      if (message) {
+        setMainStatus(message);
+      }
+      updateScenes();
+    },
+  });
+};
 
 // Custom welcome message
 const setGreeter = async () => {
@@ -73,13 +107,28 @@ const initializeWebRtc = () => {
   });
 
   Wazo.Phone.on(Wazo.Phone.ON_CALL_INCOMING, openIncomingCallModal);
-  Wazo.Phone.on(Wazo.Phone.ON_CALL_ACCEPTED, onCallAccepted);
-  Wazo.Phone.on(Wazo.Phone.ON_CALL_FAILED, onCallFailed);
-  Wazo.Phone.on(Wazo.Phone.ON_CALL_ENDED, onCallEnded);
+  Wazo.Phone.on(Wazo.Phone.ON_CALL_ACCEPTED, (callSession, withVideo) => {
+    onCallAccepted(callSession, withVideo);
+    liveKitDemoController.handleAccepted(callSession).catch(reportLiveKitDemoError);
+  });
+  Wazo.Phone.on(Wazo.Phone.ON_CALL_FAILED, callSession => {
+    liveKitDemoController.handleEnded(callSession).catch(reportLiveKitDemoError);
+    onCallFailed(callSession);
+  });
+  Wazo.Phone.on(Wazo.Phone.ON_CALL_ENDED, callSession => {
+    liveKitDemoController.handleEnded(callSession).catch(reportLiveKitDemoError);
+    onCallEnded(callSession);
+  });
   Wazo.Phone.on(Wazo.Phone.ON_CALL_HELD, onSessionUpdate);
   Wazo.Phone.on(Wazo.Phone.ON_CALL_RESUMED, onSessionUpdate);
   Wazo.Phone.on(Wazo.Phone.ON_CALL_MUTED, onSessionUpdate);
   Wazo.Phone.on(Wazo.Phone.ON_CALL_UNMUTED, onSessionUpdate);
+  Wazo.Websocket.on(
+    Wazo.Websocket.CONFERENCE_ADHOC_PARTICIPANT_LEFT,
+    event => liveKitDemoController
+      .handleConferenceParticipantLeft(event)
+      .catch(reportLiveKitDemoError),
+  );
   Wazo.Phone.on(
     Wazo.Phone.ON_REINVITE,
     (session, request, updatedCalleeName) => {
@@ -104,6 +153,7 @@ const initializeWebRtc = () => {
     Wazo.Phone.on(event, (audioRingDeviceId, audioRingVolume) => fakePlaySound(event, audioRingDeviceId, audioRingVolume))
   );
 
+  initializeLiveKitDemo();
   setGreeter();
 
   onReload();
@@ -145,6 +195,8 @@ const onPhoneCalled = callSession => {
 }
 
 const onCallTerminated = callSession => {
+  const skipAutoResume = liveKitDemoController
+    && liveKitDemoController.shouldSkipAutoResumeForEnded(callSession);
   delete sessions[callSession.getId()];
 
   $('.buttons').removeClass('buttons-video');
@@ -157,7 +209,7 @@ const onCallTerminated = callSession => {
     currentSession = Object.keys(sessions).length
       ? sessions[Object.keys(sessions)[0]]
       : null;
-    if (currentSession) {
+    if (currentSession && !skipAutoResume) {
       unhold(currentSession);
     }
   }
@@ -282,6 +334,9 @@ const addScene = (callSession, withVideo) => {
   const $holdButton = $('.hold', $newScene);
   const $muteButton = $('.mute', $newScene);
   const $unmuteButton = $('.unmute', $newScene);
+  const $liveKitDemo = $('.livekit-demo', $newScene);
+  const $liveKitDemoButton = $('.livekit-demo-button', $newScene);
+  const $liveKitDemoSubtitle = $('.livekit-demo .subtitle', $newScene);
   const $mergeButton = $('.merge', $newScene).html('Add to merge');
   const $unmergeButton = $('.unmerge', $newScene).html('Remove from merge');
   const $atxferButton = $('.atxfer', $newScene);
@@ -300,6 +355,7 @@ const addScene = (callSession, withVideo) => {
   $unholdButton.hide();
   $muteButton.hide();
   $unmuteButton.hide();
+  $liveKitDemo.hide();
   $mergeButton.hide();
   $unmergeButton.hide();
   $atxferButton.hide();
@@ -364,6 +420,50 @@ const addScene = (callSession, withVideo) => {
     $unmuteButton.show();
   } else {
     $muteButton.show();
+  }
+
+  const demoSnapshot = liveKitDemoController.snapshot();
+  const isDemoCustomer = liveKitDemoController.isCustomerSession(callSession);
+  const isIdle = demoSnapshot.state === 'idle';
+  const isEstablished = callSession.sipStatus === Wazo.Phone.SessionState.Established;
+  const showDemoControl = (isIdle && isEstablished) || isDemoCustomer;
+
+  if (showDemoControl) {
+    let buttonText = 'LiveKit demo';
+    let disabled = false;
+
+    if (!isIdle) {
+      if (demoSnapshot.state === 'active') {
+        buttonText = 'End demo';
+      } else if (demoSnapshot.state === 'remove_failed') {
+        buttonText = 'Retry end demo';
+      } else if (demoSnapshot.state === 'dialing') {
+        buttonText = 'Cancel demo';
+      } else {
+        buttonText = 'Connecting...';
+        disabled = true;
+      }
+    }
+
+    $liveKitDemo.show();
+    $liveKitDemoSubtitle.html(buttonText);
+    $liveKitDemoButton
+      .attr('aria-label', buttonText)
+      .prop('disabled', disabled)
+      .toggleClass('livekit-demo-active', demoSnapshot.state === 'active');
+
+    $liveKitDemoButton.off('click').on('click', async e => {
+      e.preventDefault();
+      try {
+        if (liveKitDemoController.snapshot().state === 'idle') {
+          await liveKitDemoController.start(callSession);
+        } else {
+          await liveKitDemoController.stop();
+        }
+      } catch (error) {
+        reportLiveKitDemoError(error);
+      }
+    });
   }
 
   if (inConference) {

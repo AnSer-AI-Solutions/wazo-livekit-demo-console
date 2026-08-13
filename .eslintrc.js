@@ -2,7 +2,9 @@ module.exports = {
   env: {
     browser: true,
     es2021: true,
+    jest: true,
     jquery: true,
+    node: true,
   },
   extends: [
     'airbnb-base',
@@ -16,7 +18,7 @@ module.exports = {
     'no-use-before-define': 0,
     'object-curly-newline': 0,
     'arrow-parens': 0,
-    'max-len': 120,
+    'max-len': ['error', { code: 120 }],
   },
   globals: {
     chrome: 'readonly',

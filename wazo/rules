@@ -7,9 +7,17 @@ case "$1" in
         ;;
 
     package)
-        mkdir -p ${pkgdir}/var/www/html/wazo-webrtc-demo/
-        cp -a index.html src img favicon.ico styles.css ${pkgdir}/var/www/html/wazo-webrtc-demo/
-        cp -R etc ${pkgdir}/
+        web_root="${pkgdir}/var/www/html/wazo-livekit-demo-console"
+        mkdir -p "${web_root}/src"
+        cp -a index.html img favicon.ico styles.css "${web_root}/"
+        cp -a \
+            src/authentication.js \
+            src/config.js \
+            src/dialer.js \
+            src/livekit-demo-controller.js \
+            src/utils.js \
+            "${web_root}/src/"
+        cp -R etc "${pkgdir}/"
         ;;
 
     install)
